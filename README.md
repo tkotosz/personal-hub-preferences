@@ -19,6 +19,33 @@ device opens with the same settings.
 - `GET /health`, `GET /metrics` (`preferences_documents_total`); JSON logs, traces, migrations in
   the `-migrate` container, as personal-hub's service contract asks. Kept in its own database, so
   the platform's nightly backup has the documents.
+- **Failed runs** kept to replay, a span for every Turnout run and stage, `runId` in the log line
+  of a step that threw: see below.
+
+## Failed runs
+
+A run where a step threw (a request, a command, a use case run from a resolver) is kept as a file
+in `var/traces/`, on the volume `preferences-traces` (`compose.yaml`; it lasts across deploys, in
+`/opt/services/preferences` on the server too). Only the failed runs, without values (requests
+and data may be personal): what ran, on which rail, how long, and what threw where. At most 200 a
+pipeline, the oldest removed first. The tests keep none. Every run and stage is also a span in the
+traces (`tkotosz/turnout-opentelemetry`), inside the request's span.
+
+The log line of a step that threw names its run (`runId` beside `traceId`);
+so does its span in the monitoring (`turnout.run_id`). The run's file is
+`var/traces/<pipeline>/<runId>.json`, its pipeline's document in `var/traces/_pipelines/`.
+
+To replay one, copy the pipeline's folder and `_pipelines/` from the server (personal-hub's
+`bin/run-fetch <service> <run id>` copies them into its `var/runs/<service>/`), then, here, on
+the host:
+
+```sh
+vendor/bin/turnout view --traces ../personal-hub/var/runs/preferences   # on boards, in the browser
+vendor/bin/turnout run <run id> --traces ../personal-hub/var/runs/preferences   # as text
+```
+
+Locally (`make up`) the runs stay in the local volume: `docker compose --env-file .env.docker exec
+preferences vendor/bin/turnout runs --failed`.
 
 ## Running it
 
