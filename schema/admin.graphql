@@ -1,0 +1,37 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@shareable"])
+
+"Point in time, UTC, ISO 8601 with milliseconds."
+scalar DateTime
+
+"Any JSON value."
+scalar JSON
+
+"""A settings document of the owner's, by key."""
+type Preferences {
+  """`a-z0-9.-`, at most 64 characters."""
+  key: String!
+  """A JSON object, at most 64 KB."""
+  document: JSON!
+  updatedAt: DateTime!
+}
+
+type UserError @shareable {
+  path: [String!]
+  code: String!
+  message: String!
+}
+
+type SavePreferencesPayload {
+  preferences: Preferences
+  userErrors: [UserError!]!
+}
+
+type Query {
+  """The document kept under the key; null before the first save."""
+  preferences(key: String!): Preferences
+}
+
+type Mutation {
+  """Keeps the document under the key, replacing what was there."""
+  savePreferences(key: String!, document: JSON!): SavePreferencesPayload!
+}

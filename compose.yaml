@@ -1,0 +1,69 @@
+# The service's containers. They join the platform's network (personal-hub must be running),
+# where the gateways reach `preferences:8080` and the collector reads its logs and metrics.
+name: personal-hub-preferences
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+x-environment: &environment
+  APP_ENV: prod
+  SERVICE_NAME: preferences
+  # From the platform's bin/add-service (written into .env.docker).
+  DATABASE_URL: ${DATABASE_URL}
+  OTEL_PHP_AUTOLOAD_ENABLED: "true"
+  OTEL_SERVICE_NAME: preferences
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: none
+  OTEL_LOGS_EXPORTER: none
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/json
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry-collector:4318
+  OTEL_PROPAGATORS: tracecontext
+
+services:
+  # Runs the migrations, then exits; the service starts after it.
+  preferences-migrate:
+    build: { context: ., target: prod }
+    image: ${IMAGE_NAME_PREFIX:-personal-hub/}preferences:${IMAGE_TAG:-latest}
+    command: vendor/bin/turnout db:migrate
+    environment: *environment
+    healthcheck: { disable: true }
+    # Scratch space in memory (personal-hub contract: temporary files).
+    tmpfs: [/tmp]
+    logging: *logging
+
+  preferences:
+    restart: unless-stopped
+    image: ${IMAGE_NAME_PREFIX:-personal-hub/}preferences:${IMAGE_TAG:-latest}
+    environment: *environment
+    labels:
+      # Its GraphQL endpoint, for the platform's bin/compose-schema.
+      personal-hub.subgraph: preferences
+      personal-hub.subgraph.admin: http://preferences:8080/graphql/admin
+      # Its /metrics port, for the platform's collector.
+      personal-hub.metrics: "8080"
+      # No event labels: it publishes and consumes no events, and has no tools for Claude.
+      personal-hub.description: The owner's settings documents by key, such as Home's layouts
+    depends_on:
+      preferences-migrate: { condition: service_completed_successfully }
+    tmpfs: [/tmp]
+    logging: *logging
+
+  # One-off: tests and static analysis against the mounted source (make test / make lint).
+  preferences-dev:
+    build: { context: ., target: dev }
+    image: personal-hub/preferences-dev
+    profiles: [tools]
+    user: ${HOST_UID:-1000}:${HOST_GID:-1000}
+    environment:
+      <<: *environment
+      APP_ENV: test
+      COMPOSER_HOME: /tmp/composer
+    volumes:
+      - .:/app
+    logging: *logging
+
+networks:
+  default:
+    name: personal-hub_default
+    external: true
