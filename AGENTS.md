@@ -8,7 +8,15 @@ image has the PHP extensions the service needs (pdo_pgsql, opentelemetry).
 - Hub conventions as plain code: `src/Presentation/Http/GraphQL/` (the subgraph, resolvers
   running use cases; expected problems as `userErrors`, a `BrokenPipe` as a GraphQL error),
   `src/Presentation/Http/Operations/` (health, metrics), `src/Presentation/Cli/` (`db:migrate`),
-  `config/services.php` (database, clock, logger).
+  `config/services.php` (database, clock, logger, the runs kept, the spans).
+- Runs: the runs where a step threw are kept in `var/traces/` (`Traces`: no values, 200 a
+  pipeline), a named volume in production (README "Failed runs"); every run and stage is a span
+  (`Spans`, the container's `Observer`), nested in the request's span; the kernel's log line for a
+  step that threw carries `runId` beside `traceId`. Use cases run from resolvers through
+  `Pipelines::run()`, so they are kept, logged and traced as requests are. The tests keep no runs
+  (`TestContainer`: `Traces => null`). A volume a container writes to, besides
+  `preferences-cache`, is listed in `personal-hub.writable-volumes` in `compose.yaml` (the
+  traces' volume is).
 - The service publishes and consumes no events and has no tools for Claude: no worker, no outbox,
   no broker connection, and no event or tool labels in `compose.yaml`. A change that needs events
   takes them from the service template (the outbox, the worker, the labels) on purpose.
@@ -60,10 +68,10 @@ image has the PHP extensions the service needs (pdo_pgsql, opentelemetry).
   - a contract test for each interface the application tests fake (`tests/Contract/`): the same
     cases for the in-memory and the real adapter, through a data provider;
   - end to end (`tests/EndToEnd/`): a few, through the booted kernel.
-  A behavior is tested at one level only.
-- Behat: one step text has one definition, whatever its keyword. A method marked `#[Given]` and
-  `#[When]` with the same text is defined twice and fails every scenario; give it one of them, or
-  two different texts ("the owner corrected", "the owner corrects").
+  A behavior is tested at one level only. The conventions are tested too
+  (`tests/Architecture/ConventionsTest.php`, PHPUnit): every context is listed in `behat.php`,
+  every endpoint is named in `Api` and every command in `Cli`; a failure names the line to write.
+  A service that drops a convention deletes its test.
 - `composer.lock` is committed. CI (`.github/workflows/ci.yml`) installs from it and audits it
   (`composer audit --locked`), weekly too. Composer runs on the host (it needs git for the VCS
   repositories): `composer require … --ignore-platform-req=ext-opentelemetry
@@ -72,3 +80,44 @@ image has the PHP extensions the service needs (pdo_pgsql, opentelemetry).
   strict rules, the layers; PHPCS: PSR-12, and classes imported with `use`, root-namespace ones
   too: `use RuntimeException;`, never `\RuntimeException`; `vendor/bin/phpcbf` fixes what it
   reports, long lines are wrapped by hand).
+
+## Finding your way
+
+Read the service's shape and its runs as text before opening files (`vendor/bin/turnout`, on the
+host after `composer install`, or in the dev container: `docker compose --env-file .env.docker run
+--rm preferences-dev vendor/bin/turnout …`; on the host, PHP warns that the opentelemetry
+extension is missing: harmless here):
+
+- `vendor/bin/turnout map`: every route and console command, one block each: its stages with
+  their file and line, the errors each stage gives, what answers them, and `⚡` on a stage that may
+  throw. `turnout map <text>` shows only the routes and commands whose name, path or class holds
+  the text; `--no-files` leaves the files out. The GraphQL endpoint is one route: the use cases its
+  resolvers run are in `src/Presentation/Http/GraphQL/AdminSubgraph.php`.
+- `vendor/bin/turnout runs`: the runs kept in `var/traces/`, newest first, one line each: when,
+  the label, the outcome (a value, which error, or broken) and the stage that broke. `--failed`
+  shows the failed runs only.
+- `vendor/bin/turnout run <id>`: one run, stage by stage, nested stages indented, each with its
+  rail and its time, and where a stage threw, the exception with its file and line. Production
+  keeps no values.
+- `runs` and `run` take `--traces <folder>` for runs copied from elsewhere: production's, copied
+  by personal-hub's `bin/run-fetch` (README "Failed runs"). A log line's `runId` names the run.
+- `vendor/bin/turnout view`: the same on boards, in the browser, for a person to look at.
+
+## Pitfalls
+
+Each with what to do instead. Add one when you find it; one fixed in Turnout or the SDK leaves the
+list.
+
+- Behat: one step text has one definition, whatever its keyword. A method marked `#[Given]` and
+  `#[When]` with the same text is defined twice and fails every scenario; give it one of them, or
+  two different texts ("the owner corrected", "the owner corrects").
+- PHPStan reads no `@param` PHPDoc on an arrow function, so a handler typed there loses what the
+  PHPDoc said (`Invalid<InvalidName>` read as `Invalid`). A handler taking `Invalid<X>`, or
+  anything only PHPDoc can say, is a class with a typed `__invoke()`, or a named function.
+- `Pipeline::validateAll()` gives each part's value with its type widened: a part giving a
+  `non-empty-string` arrives as `string`. The step after it takes the wider type, and checks the
+  value again where the narrower one matters (a value object's `from()`).
+- The container builds a use case's steps when `Pipelines::run()` resolves it, before its run
+  starts: a dependency that can't be built (the database not there when `PDO` is made) throws from
+  `Pipelines::run()`, and no run of the use case is kept. Over HTTP the request's run is kept (the
+  GraphQL stage broke).
