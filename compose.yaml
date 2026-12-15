@@ -6,6 +6,10 @@ x-logging: &logging
   driver: json-file
   options: { max-size: 10m, max-file: "3" }
 
+# The runs where something broke, kept to replay (README "Failed runs"): every container of the
+# service writes them to the same volume, which lasts across deploys.
+x-traces: &traces preferences-traces:/app/var/traces
+
 x-environment: &environment
   APP_ENV: prod
   SERVICE_NAME: preferences
@@ -30,6 +34,7 @@ services:
     healthcheck: { disable: true }
     # Scratch space in memory (personal-hub contract: temporary files).
     tmpfs: [/tmp]
+    volumes: [*traces]
     logging: *logging
 
   preferences:
@@ -44,9 +49,12 @@ services:
       personal-hub.metrics: "8080"
       # No event labels: it publishes and consumes no events, and has no tools for Claude.
       personal-hub.description: The owner's settings documents by key, such as Home's layouts
+      # Its volumes besides preferences-cache (personal-hub contract: temporary files).
+      personal-hub.writable-volumes: preferences-traces
     depends_on:
       preferences-migrate: { condition: service_completed_successfully }
     tmpfs: [/tmp]
+    volumes: [*traces]
     logging: *logging
 
   # One-off: tests and static analysis against the mounted source (make test / make lint).
@@ -62,6 +70,9 @@ services:
     volumes:
       - .:/app
     logging: *logging
+
+volumes:
+  preferences-traces:
 
 networks:
   default:
