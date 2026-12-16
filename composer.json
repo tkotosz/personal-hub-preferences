@@ -3,12 +3,6 @@
     "description": "The personal-hub preferences service: the owner's settings documents by key",
     "type": "project",
     "license": "MIT",
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/tkotosz/turnout-opentelemetry"
-        }
-    ],
     "require": {
         "php": ">=8.4",
         "ext-opentelemetry": "*",
