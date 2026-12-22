@@ -25,8 +25,7 @@ device opens with the same settings.
 ## Failed runs
 
 A run where a step threw (a request, a command, a use case run from a resolver) is kept as a file
-in `var/traces/`, on the volume `preferences-traces` (`compose.yaml`; it lasts across deploys, in
-`/opt/services/preferences` on the server too). Only the failed runs, without values (requests
+in `var/traces/`, on the volume `preferences-traces` (it lasts across versions). Only the failed runs, without values (requests
 and data may be personal): what ran, on which rail, how long, and what threw where. At most 200 a
 pipeline, the oldest removed first. The tests keep none. Every run and stage is also a span in the
 traces (`tkotosz/turnout-opentelemetry`), inside the request's span.
@@ -35,45 +34,41 @@ The log line of a step that threw names its run (`runId` beside `traceId`);
 so does its span in the monitoring (`turnout.run_id`). The run's file is
 `var/traces/<pipeline>/<runId>.json`, its pipeline's document in `var/traces/_pipelines/`.
 
-To replay one, copy the pipeline's folder and `_pipelines/` from the server (personal-hub's
-`bin/run-fetch <service> <run id>` copies them into its `var/runs/<service>/`), then, here, on
-the host:
+To replay one, copy the pipeline's folder and `_pipelines/` from where it runs (personal-hub's
+`bin/run-fetch preferences <run id>` does, and prints the folder), then, here, on the host:
 
 ```sh
-vendor/bin/turnout view --traces ../personal-hub/var/runs/preferences   # on boards, in the browser
-vendor/bin/turnout run <run id> --traces ../personal-hub/var/runs/preferences   # as text
+vendor/bin/turnout view --traces <that folder>   # on boards, in the browser
+vendor/bin/turnout run <run id> --traces <that folder>   # as text
 ```
 
-Locally (`make up`) the runs stay in the local volume: `docker compose --env-file .env.docker exec
-preferences vendor/bin/turnout runs --failed`.
+In a running container: `vendor/bin/turnout runs --failed`.
 
-## Running it
-
-personal-hub runs beside it (`../personal-hub`, `make up` there):
+## Working on it
 
 ```sh
-make up        # .env.docker with its database (bin/add-service), build, start, compose the schemas
-make test      # Behat and PHPUnit in a container (the contract tests on the service's own database)
+make test      # Behat and PHPUnit, with a PostgreSQL of their own
 make lint      # PHPStan (level max, the layers) and PHPCS
-make down
 ```
 
-In personal-hub, `make contract-verify` checks it with the other services.
+They need only Docker. To run a checkout on a local personal-hub: `make dev service=preferences` there; its
+`make contract-verify` checks the service with the others.
 
-## Deploying
+## The image
 
-`make deploy` deploys the latest commit on GitHub's `main` to the server: it waits for that
-commit's image on Docker Hub (GitHub Actions builds `tkotosz/personal-hub-preferences:<commit>` on
-every push to main, and the deploy starts the build when the commit has none, as after a
-Dependabot auto-merge), creates the service's database on the first deploy (`bin/add-service`),
-copies `compose.yaml` to `/opt/services/preferences/`, starts it on the platform's network and
-composes the gateways' schemas. It reads the server's address and the deploy key from
-personal-hub's `.env.production` (`PLATFORM_DIR`, default `../personal-hub`) and needs `gh`
-logged in. `DRY_RUN=1 bin/deploy` prints what would run on the server instead.
-Before anything changes on the server, personal-hub's `bin/schema-check` has the schema registry
-check the commit's `schema/` files against the live APIs, and a refusal (a breaking change, or one
-that breaks a tool or a public operation) stops the deploy; `ACCEPT_BREAKING=1 make deploy` lets
-breaking changes through on purpose.
+`tkotosz/personal-hub-preferences:X.Y.Z`, published by the release `vX.Y.Z`. HTTP on port 8080: `/graphql/admin`, `/health`, `/metrics`.
+
+| Setting | What it is |
+|---|---|
+| `DATABASE_URL` | PostgreSQL, `postgresql://user:password@host:5432/database` |
+| `OTEL_*` | OpenTelemetry's own settings; off without `OTEL_PHP_AUTOLOAD_ENABLED=true` |
+
+| Command | When |
+|---|---|
+| (the image's own) | The HTTP server |
+| `vendor/bin/turnout db:migrate` | Once before each new version starts |
+
+It writes to `/tmp` and to `/app/var/traces` ("Failed runs"), the volume `preferences-traces` on the hub.
 
 ## Layout and tests
 
