@@ -1,9 +1,18 @@
 # preferences: a personal-hub service built with Turnout
 
 See `README.md` for how it is laid out, run and checked. It meets personal-hub's service contract
-(`../personal-hub/docs/architecture.md`, section 7, and `contract/`); `make contract-verify` in
-personal-hub checks it. Everything runs in containers (`make up`, `make test`, `make lint`): the
-image has the PHP extensions the service needs (pdo_pgsql, opentelemetry).
+(its `docs/architecture.md`, section 7, and `contract/`); `make contract-verify` in
+personal-hub checks it. Everything runs in containers (`make test`, `make lint`), and needs only
+Docker. The image has the PHP extensions the service needs (pdo_pgsql, opentelemetry).
+
+**This repository builds a Docker image and knows nothing of where or how it runs.** What the image accepts is
+in the README ("The image"): keep it in step with the code. Which version runs, with which settings,
+containers, labels and volumes, is decided in personal-hub (`services/preferences.yaml`), and so is running this
+checkout on the local hub (there: `make dev service=preferences`).
+
+**A release** is a GitHub release `vX.Y.Z` on `main` (`gh release create v1.2.3 --generate-notes`): it runs the
+checks and publishes `tkotosz/personal-hub-preferences:X.Y.Z`, once; the tag is the only version. Its notes say
+when a release needs a new setting, container or event label, which then changes in personal-hub with the version.
 
 - Hub conventions as plain code: `src/Presentation/Http/GraphQL/` (the subgraph, resolvers
   running use cases; expected problems as `userErrors`, a `BrokenPipe` as a GraphQL error),
@@ -15,10 +24,10 @@ image has the PHP extensions the service needs (pdo_pgsql, opentelemetry).
   step that threw carries `runId` beside `traceId`. Use cases run from resolvers through
   `Pipelines::run()`, so they are kept, logged and traced as requests are. The tests keep no runs
   (`TestContainer`: `Traces => null`). A volume a container writes to, besides
-  `preferences-cache`, is listed in `personal-hub.writable-volumes` in `compose.yaml` (the
+  `preferences-cache`, is listed in `personal-hub.writable-volumes` there (the
   traces' volume is).
 - The service publishes and consumes no events and has no tools for Claude: no worker, no outbox,
-  no broker connection, and no event or tool labels in `compose.yaml`. A change that needs events
+  no broker connection, and no event or tool labels. A change that needs events
   takes them from the service template (the outbox, the worker, the labels) on purpose.
 - A document stays a JSON object both ways: `ReadGraphQLRequest` decodes the body with objects as
   `stdClass` (only the body and the variables map become arrays), and `AdminSubgraph` decodes a
@@ -84,8 +93,8 @@ image has the PHP extensions the service needs (pdo_pgsql, opentelemetry).
 ## Finding your way
 
 Read the service's shape and its runs as text before opening files (`vendor/bin/turnout`, on the
-host after `composer install`, or in the dev container: `docker compose --env-file .env.docker run
---rm preferences-dev vendor/bin/turnout …`; on the host, PHP warns that the opentelemetry
+host after `composer install`, or in the dev container: `docker compose -f compose.test.yaml run --rm preferences-lint
+vendor/bin/turnout …`; on the host, PHP warns that the opentelemetry
 extension is missing: harmless here):
 
 - `vendor/bin/turnout map`: every route and console command, one block each: its stages with
